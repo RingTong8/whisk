@@ -39,6 +39,30 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
   const cachedRecipe = isEditing && id ? getLocal<Recipe>(CACHE_KEYS.RECIPE(id)) : null;
 
   const [isLoading, setIsLoading] = useState(isEditing && !cachedRecipe);
+  const [pastedRecipe, setPastedRecipe] = useState("");
+  const [pasteBusy, setPasteBusy] = useState(false);
+  const [pasteMessage, setPasteMessage] = useState("");
+  const parsePastedRecipe = async () => {
+    setPasteMessage("");
+    setPasteBusy(true);
+    try {
+      const result = await api.post<Partial<Recipe> & { error?: string }>("/import/text", { text: pastedRecipe.trim() });
+      if (!result.title || !result.ingredients?.length || !result.steps?.length) {
+        setPasteMessage(result.error || "请把菜名放在第一行，食材和做法分段写。");
+        return;
+      }
+      setTitle(result.title);
+      setIngredients(result.ingredients);
+      setSteps(result.steps);
+      setNotes(result.description ?? "");
+      setServings(result.servings?.toString() ?? "");
+      setPrepTime(result.prepTime?.toString() ?? "");
+      setCookTime(result.cookTime?.toString() ?? "");
+      setShowManualForm(true);
+    } catch (err) {
+      setPasteMessage(err instanceof Error ? err.message : "识别失败，请检查菜谱内容。");
+    } finally { setPasteBusy(false); }
+  };
   const [isSaving, setIsSaving] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [showManualForm, setShowManualForm] = useState(
@@ -619,11 +643,11 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
           <ChevronLeft className="w-4 h-4" /> Cancel
         </button>
         <h1 className="font-semibold dark:text-stone-100">
-          {isEditing ? "Edit Recipe" : "New Recipe"}
+          {isEditing ? "编辑菜谱" : "新建菜谱"}
         </h1>
         {showManualForm ? (
           <Button size="sm" onClick={handleSubmit} disabled={isSaving || !title.trim()}>
-            {isSaving ? "Saving..." : "Save"}
+            {isSaving ? "保存中…" : "保存"}
           </Button>
         ) : (
           <button
@@ -639,13 +663,22 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
       {/* ── URL Import (primary for new recipes) ── */}
       {!isEditing && !showManualForm && (
         <div className="px-4 py-6 space-y-6">
+          <section className="space-y-3 rounded-2xl border border-orange-200 bg-orange-50/60 dark:border-orange-900 dark:bg-stone-900 p-4">
+            <h2 className="text-lg font-semibold dark:text-stone-100">粘贴菜谱</h2>
+            <p className="text-sm text-stone-600 dark:text-stone-300">第一行写菜名和人数，下面按「食材」「做法」分段。可附小贴士或翻车预警。</p>
+            <textarea value={pastedRecipe} onChange={e=>setPastedRecipe(e.target.value)} aria-label="菜谱全文" rows={7} maxLength={12000} placeholder={"番茄炒蛋（2人份）\n食材\n番茄 2个、鸡蛋 3个、盐 2g\n做法\n番茄切块，鸡蛋打散。\n炒熟鸡蛋，加入番茄和盐炒匀。"} className="w-full rounded-xl border border-stone-300 bg-white p-3 text-base dark:bg-stone-800 dark:text-stone-100" />
+            {pasteMessage && <p role="alert" className="text-red-600 text-sm">{pasteMessage}</p>}
+            <Button type="button" disabled={pasteBusy || !pastedRecipe.trim()} onClick={parsePastedRecipe}>{pasteBusy ? "正在识别…" : "识别并核对"}</Button>
+            <p className="text-xs text-stone-500">分段菜谱优先使用规则识别。只有配置 AI 后，其他格式才会交给模型处理。</p>
+          </section>
+          <a href="https://github.com/RingTong8/whisk" className="text-sm text-stone-500" target="_blank" rel="noreferrer">Whisk · 本站源码（AGPL-3.0）</a>
           <div className="text-center space-y-2">
             <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-orange-50 dark:bg-orange-950/50 mb-2">
               <Link className="w-7 h-7 text-orange-500" />
             </div>
-            <h2 className="text-lg font-semibold dark:text-stone-100">Add from URL</h2>
+            <h2 className="text-lg font-semibold dark:text-stone-100">从链接导入</h2>
             <p className="text-sm text-stone-500 dark:text-stone-400">
-              Paste a recipe link to import it with tags and analysis applied automatically
+              也可以粘贴菜谱网页链接
             </p>
           </div>
 
@@ -723,6 +756,7 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
       )}
 
       {/* ── Manual Form ── */}
+      {showManualForm && pastedRecipe && <details className="mx-4 my-3 p-3 rounded-xl bg-orange-50 text-stone-800"><summary className="cursor-pointer">核对原文 · {ingredients.length} 项用料，{steps.length} 个步骤</summary><p className="mt-3 whitespace-pre-wrap break-words">{pastedRecipe}</p></details>}
       {showManualForm && (
       <form onSubmit={handleSubmit} className="px-4 py-4 space-y-6">
         {/* Photo preview (collapsible reference image) */}
@@ -810,14 +844,14 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
         {/* Title & Description */}
         <div className="space-y-3">
           <Input
-            label="Title"
+            label="菜名"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Recipe name"
             required
           />
           <TextArea
-            label="Description (optional)"
+            label="简介（选填）"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Short summary"
@@ -926,19 +960,19 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
                 <div className="flex gap-2 items-start">
                   <input
                     className="w-16 rounded-lg border border-stone-300 bg-white px-2 py-2 text-base sm:text-sm dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100"
-                    placeholder="Amt"
+                    placeholder="用量"
                     value={ing.amount ?? ""}
                     onChange={(e) => updateIngredient(i, "amount", e.target.value)}
                   />
                   <input
                     className="w-16 rounded-lg border border-stone-300 bg-white px-2 py-2 text-base sm:text-sm dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100"
-                    placeholder="Unit"
+                    placeholder="单位"
                     value={ing.unit ?? ""}
                     onChange={(e) => updateIngredient(i, "unit", e.target.value)}
                   />
                   <input
                     className="flex-1 rounded-lg border border-stone-300 bg-white px-2 py-2 text-base sm:text-sm dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100"
-                    placeholder="Ingredient name"
+                    placeholder="食材名称"
                     value={ing.name}
                     onChange={(e) => updateIngredient(i, "name", e.target.value)}
                   />
@@ -954,7 +988,7 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
                 </div>
                 <input
                   className="w-full rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs sm:text-sm placeholder:text-stone-400 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100 dark:placeholder:text-stone-500"
-                  placeholder="Group (optional)"
+                  placeholder="分组（选填）"
                   aria-label="Ingredient group"
                   value={ing.group ?? ""}
                   onChange={(e) => updateIngredient(i, "group", e.target.value)}
@@ -987,14 +1021,14 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
                 <div className="flex-1 space-y-1">
                   <input
                     className="w-full rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs sm:text-sm placeholder:text-stone-400 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100 dark:placeholder:text-stone-500"
-                    placeholder="Group (optional)"
+                    placeholder="分组（选填）"
                     aria-label="Step group"
                     value={step.group ?? ""}
                     onChange={(e) => updateStep(i, "group", e.target.value)}
                   />
                   <textarea
                     className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm resize-none dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100"
-                    placeholder="Describe this step..."
+                    placeholder="写下这一步的做法"
                     value={step.text}
                     onChange={(e) => updateStep(i, "text", e.target.value)}
                     rows={2}
@@ -1030,21 +1064,21 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
           </h2>
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="Prep Time (min)"
+              label="备菜（分钟）"
               type="number"
               value={prepTime}
               onChange={(e) => setPrepTime(e.target.value)}
               placeholder="15"
             />
             <Input
-              label="Cook Time (min)"
+              label="烹饪（分钟）"
               type="number"
               value={cookTime}
               onChange={(e) => setCookTime(e.target.value)}
               placeholder="45"
             />
             <Input
-              label="Servings"
+              label="人数"
               type="number"
               value={servings}
               onChange={(e) => setServings(e.target.value)}
@@ -1144,7 +1178,7 @@ export function RecipeForm({ allTags, onAddTag, chatEnabled }: RecipeFormProps) 
 
         {/* Notes */}
         <TextArea
-          label="Notes (optional)"
+          label="下厨笔记（选填）"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Personal tips, tweaks, substitution history..."
