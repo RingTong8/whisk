@@ -81,21 +81,21 @@ function readChineseRecipe(text: string) {
   const i = rows.findIndex(s => ingredientsHeader.test(s));
   const j = rows.findIndex(s => stepsHeader.test(s));
   if (i < 1 || j <= i) return null;
-  const title = rows[0].replace(/^[^\p{L}\p{N}]+/u, '').replace(/^(?:菜名|菜谱|名称)\s*[:：]\s*/, '').replace(/[（(]?\s*[0-9０-９一二两三四五六七八九十]+\s*人份\s*[）)]?/g,'').trim().slice(0,200);
+  const title = (rows[0] ?? '').replace(/^[^\p{L}\p{N}]+/u, '').replace(/^(?:菜名|菜谱|名称)\s*[:：]\s*/, '').replace(/[（(]?\s*[0-9０-９一二两三四五六七八九十]+\s*人份\s*[）)]?/g,'').trim().slice(0,200);
   const n = rows.slice(0,i).join(' ').normalize('NFKC').match(/(\d+|[一二两三四五六七八九十])\s*人份/);
-  const servings = n ? Number(n[1]) || '一二三四五六七八九十'.indexOf(n[1].replace('两','二')) + 1 : undefined;
+  const servings = n?.[1] ? Number(n[1]) || '一二三四五六七八九十'.indexOf(n[1].replace('两','二')) + 1 : undefined;
   const ingredients: {name:string; amount?:string; unit?:string; group?:string}[] = [];
   let group: string | undefined;
-  for (let line of [rows[i].replace(ingredientsHeader,''), ...rows.slice(i+1,j)]) {
+  for (let line of [(rows[i] ?? '').replace(ingredientsHeader,''), ...rows.slice(i+1,j)]) {
     const label = line.match(/^([^：:、，,]{1,18})[：:]\s*(.*)$/);
-    if (label) { group = label[1].trim(); line = label[2]; }
+    if (label) { group = label[1]?.trim(); line = label[2] ?? ''; }
     if (/^(主料|辅料|调料|调味料|腌料|腌肉料|炒料|汤调味|配料|酱汁)$/.test(line)) { group=line; continue; }
     let level=0, item='';
     const append = () => {
       const v=item.trim().replace(/^\d+[.、)]\s+/, ''); item='';
       if (!v) return;
       const m=v.match(/^(.+?)\s*(\d+(?:\.\d+)?(?:[-~～至/]\d+(?:\.\d+)?)?)\s*(kg|ml|g|l|毫升|克|千克|公斤|升|斤|两|个|根|颗|只|枚|片|块|段|条|碗|杯|茶匙|汤匙|大勺|小勺|勺|把|滴|瓣|袋|包|盒|撮)\s*([（(].*?[）)])?$/i);
-      if(m) ingredients.push({name:m[1].trim()+(m[4] || ''), amount:m[2], unit:m[3], group});
+      if(m?.[1]) ingredients.push({name:m[1].trim()+(m[4] || ''), amount:m[2], unit:m[3], group});
       else ingredients.push({name:v, group});
     };
     for (const c of line) {
@@ -106,11 +106,12 @@ function readChineseRecipe(text: string) {
     append();
   }
   const steps: {text:string}[] = [], notes: string[] = [];
-  for (const row of [rows[j].replace(stepsHeader,''), ...rows.slice(j+1)]) {
+  for (const row of [(rows[j] ?? '').replace(stepsHeader,''), ...rows.slice(j+1)]) {
     if (!row) continue;
     if (notes.length || /^(?:翻车预警|小贴士|小窍门|注意事项|提示|备注|技巧|避坑|温馨提示)(?:[：:]|$)/.test(row)) { notes.push(row); continue; }
     const value = row.replace(/^(?:第[一二三四五六七八九十\d]+步[:：、]?|\d+[.、)](?!\d))\s*/,'');
-    if (/^[（(]/.test(value) && steps.length) steps[steps.length-1].text+=' '+value;
+    const previous = steps[steps.length-1];
+    if (/^[（(]/.test(value) && previous) previous.text+=' '+value;
     else if(value) steps.push({text:value});
   }
   if (!title || !steps.length || !ingredients.length) return null;
